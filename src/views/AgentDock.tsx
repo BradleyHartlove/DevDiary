@@ -35,7 +35,7 @@ import {
   setOpen,
   useAgent,
 } from "../lib/agentStore";
-import type { Item } from "../lib/transcript";
+import { fileOutcome, stripFence, type FileOutcome, type Item } from "../lib/transcript";
 import { relativeTime } from "../lib/util";
 import { Markdown } from "../components/Markdown";
 
@@ -311,7 +311,7 @@ function TranscriptItem({ item, repos }: { item: Item; repos: Repo[] }) {
               {item.title}
             </div>
             {item.paths.length > 0 && <div className="muted small truncate mono">{item.paths.map(shortPath).join(", ")}</div>}
-            {item.detail && item.status === "failed" && <div className="small bad pre-wrap">{item.detail.slice(0, 400)}</div>}
+            {item.detail && item.status === "failed" && <div className="small bad tool-error">{stripFence(item.detail).slice(0, 400)}</div>}
           </div>
         </div>
       );
@@ -353,20 +353,31 @@ function TranscriptItem({ item, repos }: { item: Item; repos: Repo[] }) {
           )}
         </div>
       );
-    case "file":
+    case "file": {
+      const outcome = fileOutcome(item);
       return (
-        <div className={`file-access ${item.error ? "bad" : ""}`} title={item.error ?? item.path}>
+        <div className={`file-access ${outcome === "blocked" || outcome === "failed" ? "bad" : ""}`} title={item.error ?? item.path}>
           {item.write ? <FilePen size={12} /> : <FileText size={12} />}
           <span className="truncate mono">
-            {item.error ? "Blocked " : item.write ? "Wrote " : "Read "}
+            {FILE_LABELS[outcome][item.write ? 1 : 0]}
             {shortPath(item.path)}
           </span>
         </div>
       );
+    }
     case "notice":
       return <div className={`notice ${item.tone}`}>{item.text}</div>;
   }
 }
+
+/** File row labels as [read, write]. */
+const FILE_LABELS: Record<FileOutcome, [string, string]> = {
+  read: ["Read ", "Read "],
+  wrote: ["Wrote ", "Wrote "],
+  missing: ["No file at ", "No file at "],
+  blocked: ["Blocked ", "Blocked "],
+  failed: ["Couldn't read ", "Couldn't write "],
+};
 
 function ChatHistory({ onPick, currentId }: { onPick: () => void; currentId: string }) {
   const [chats, setChats] = useState<ChatSummary[]>([]);
