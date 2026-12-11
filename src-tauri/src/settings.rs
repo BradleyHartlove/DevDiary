@@ -10,10 +10,25 @@ use crate::error::AppResult;
 pub struct AgentProfile {
     pub id: String,
     pub name: String,
-    /// The program that speaks ACP over stdin/stdout.
+    pub kind: AgentKind,
+    /// `Command`: the program that speaks ACP over stdin/stdout.
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<EnvVar>,
+    /// `Remote`: the agent's ACP WebSocket (`wss://…/api/v1/deployments/<id>/acp`).
+    /// Its token is kept in the system keychain (see `tokens`), not here.
+    pub url: String,
+}
+
+/// How Dev Diary reaches the agent.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentKind {
+    /// A program on this machine, spoken to over stdin/stdout.
+    #[default]
+    Command,
+    /// An agent behind a WebSocket, such as a zip-ties deployment.
+    Remote,
 }
 
 impl Default for AgentProfile {
@@ -21,9 +36,11 @@ impl Default for AgentProfile {
         AgentProfile {
             id: uuid::Uuid::new_v4().to_string(),
             name: "New agent".into(),
+            kind: AgentKind::Command,
             command: String::new(),
             args: vec![],
             env: vec![],
+            url: String::new(),
         }
     }
 }

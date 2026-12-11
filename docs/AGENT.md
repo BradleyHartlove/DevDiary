@@ -1,8 +1,9 @@
 # The assistant
 
 Dev Diary's assistant is any AI agent that speaks the
-[Agent Client Protocol](https://agentclientprotocol.com) (ACP). Dev Diary is the client: it starts the agent's
-command and exchanges JSON-RPC messages with it, one per line, over stdin/stdout.
+[Agent Client Protocol](https://agentclientprotocol.com) (ACP). Dev Diary is the client. It either starts the
+agent's command and exchanges JSON-RPC messages with it, one per line, over stdin/stdout, or connects to a remote
+agent's WebSocket, one message per text frame.
 
 ## What it can do
 
@@ -28,25 +29,43 @@ The **Agent log** link under the chat shows the agent's stderr, and file reads a
 
 ## Setting up an agent
 
-**Settings → Assistant → Add agent**, then fill in:
+**Settings → Assistant → Add agent**, then choose how to reach it.
+
+**Command on this computer**:
 
 - **Command**: a program on your `PATH` or a full path (on Windows, `npx` finds `npx.cmd`).
 - **Arguments**: one per line.
 - **Environment variables**: for example an API key the agent needs. These are stored in `settings.json`, not the
   vault.
 
+**Remote (URL and token)**:
+
+- **URL**: the agent's ACP WebSocket, `wss://…` (an `https://…` address is converted).
+- **Access token**: sent as `Authorization: Bearer <token>`. It's saved in the macOS Keychain (Windows Credential
+  Manager on Windows), never in `settings.json`, and isn't shown again; use **Replace…** to change it. Removing the
+  agent removes its token.
+
 Click **Connect** to check it works. If the agent needs a sign-in, the chat shows its sign-in options.
 
 ### zip-ties agents
 
-A zip-ties agent runs in a pod behind the zip-ties gateway. The pod's bridge (`zt-agent bridge`) starts one agent
-process (`ZB_ACP_ARGV`, e.g. `claude-agent-acp`) per ACP stream and joins its stdin/stdout to the stream. Dev Diary
-sits where an editor does: it needs a local command that speaks ACP on stdio and relays to the gateway (the same
-relay an editor uses through the acp-bridge). Put that command in the agent profile.
+Use a **Remote** profile:
 
-For the agent's tasks/notes/layout tools to work from a remote pod, the gateway must relay the agent's
-`fs/read_text_file`, `fs/write_text_file` and `session/request_permission` requests back to Dev Diary. File paths
-are absolute paths on *your* machine, as given in the prompt context. A pod can't read them from its own disk.
+- **URL**: `wss://<zip-ties host>/api/v1/deployments/<agent id>/acp`
+- **Access token**: a token for that agent. zip-ties creates one with `POST /api/v1/access-tokens`
+  (`{"deployment_id": "<agent id>", "ttl_h": <hours>}`).
+
+Each connection is one zip-ties session, so Dev Diary reconnects when you start another chat. When the token expires
+or is revoked, zip-ties closes the connection (code 4401) and the chat says so: paste a new token in Settings.
+(Alternatively, a command profile running `zip-ties-client acp serve --server https://<host> --agent <id>` still
+works.)
+
+The agent runs in a pod, so it reaches your files through Dev Diary (`fs/read_text_file`, `fs/write_text_file`),
+and zip-ties only relays paths inside the folder the session started in, which is Dev Diary's workspace. Tasks,
+notes and layouts live there already. For repos, Dev Diary tells a remote agent to read
+`<workspace>/sources/<slug>/<file>`: that folder isn't on disk, and Dev Diary serves each read from the repo
+itself, with the same rules as above (read-only, credential files refused). So "map this repo" and questions
+about the code work without any zip-ties change.
 
 ### Trying it without an LLM
 

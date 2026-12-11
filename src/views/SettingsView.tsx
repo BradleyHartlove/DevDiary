@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { Bot, FolderOpen, KeyRound, Palette, Plug, Plus, Trash2, HardDrive } from "lucide-react";
+import { Bot, Check, FolderOpen, Globe, KeyRound, Palette, Plug, Plus, Terminal, Trash2, HardDrive } from "lucide-react";
 import { api, errorText, type AgentInfo, type AgentProfile, type AppInfo, type Settings } from "../lib/api";
 import { connect, getAgent } from "../lib/agentStore";
 import { Modal, confirmAction, toast } from "../components/ui";
@@ -132,6 +132,22 @@ function AgentSettings({ settings, update }: { settings: Settings; update: (p: P
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string; info?: AgentInfo } | null>(null);
   const profile = settings.agents.find((a) => a.id === selected) ?? null;
+  const remote = profile?.kind === "remote";
+  // Whether the selected remote profile has a token in the keychain (null: not known yet).
+  const [hasToken, setHasToken] = useState<boolean | null>(null);
+  useEffect(() => {
+    setHasToken(null);
+    if (!profile || profile.kind !== "remote") return;
+    let live = true;
+    api.agent
+      .hasToken(profile.id)
+      .then((t) => live && setHasToken(t))
+      .catch(() => live && setHasToken(false));
+    return () => {
+      live = false;
+    };
+  }, [profile?.id, profile?.kind]);
+  const canConnect = profile ? (remote ? !!profile.url.trim() && !!hasToken : !!profile.command.trim()) : false;
 
   const setProfile = (patch: Partial<AgentProfile>) => {
     if (!profile) return;
@@ -140,7 +156,7 @@ function AgentSettings({ settings, update }: { settings: Settings; update: (p: P
   };
 
   const add = () => {
-    const p: AgentProfile = { id: crypto.randomUUID(), name: "New agent", command: "", args: [], env: [] };
+    const p: AgentProfile = { id: crypto.randomUUID(), name: "New agent", kind: "command", command: "", args: [], env: [], url: "" };
     update({ agents: [...settings.agents, p], defaultAgent: settings.defaultAgent ?? p.id });
     setSelected(p.id);
   };
@@ -173,9 +189,9 @@ function AgentSettings({ settings, update }: { settings: Settings; update: (p: P
         <Bot size={16} /> Assistant
       </h2>
       <p className="muted small">
-        The assistant is any agent that speaks the Agent Client Protocol (ACP) over stdin/stdout. Dev Diary starts the command below and gives
-        the agent its workspace (tasks, notes, layouts) and read-only access to your tracked repos. It never gets the vault. For a zip-ties agent,
-        use the command that bridges ACP to it.
+        The assistant is any agent that speaks the Agent Client Protocol (ACP): a command on this computer that Dev Diary starts, or a remote
+        agent (such as a zip-ties deployment) reached by URL and access token. Either way it gets the workspace (tasks, notes, layouts) and
+        read-only access to your tracked repos. It never gets the vault.
       </p>
       <div className="agent-settings">
         <ul className="agent-list">
@@ -199,58 +215,88 @@ function AgentSettings({ settings, update }: { settings: Settings; update: (p: P
               <span>Name</span>
               <input value={profile.name} onChange={(e) => setProfile({ name: e.target.value })} />
             </label>
-            <label className="field">
-              <span>Command</span>
-              <input
-                className="mono"
-                value={profile.command}
-                spellCheck={false}
-                placeholder="claude-agent-acp"
-                onChange={(e) => setProfile({ command: e.target.value })}
-              />
-              <span className="muted small">A program on your PATH, or its full path.</span>
-            </label>
-            <label className="field">
-              <span>Arguments (one per line)</span>
-              <textarea
-                className="mono"
-                rows={3}
-                spellCheck={false}
-                value={profile.args.join("\n")}
-                onChange={(e) => setProfile({ args: e.target.value.split("\n") })}
-                onBlur={() => setProfile({ args: profile.args.map((a) => a.trim()).filter(Boolean) })}
-              />
-            </label>
             <div className="field">
-              <span>Environment variables</span>
-              {profile.env.map((v, i) => (
-                <div className="env-row" key={i}>
-                  <input
-                    className="mono"
-                    placeholder="NAME"
-                    value={v.name}
-                    spellCheck={false}
-                    onChange={(e) => setProfile({ env: profile.env.map((x, n) => (n === i ? { ...x, name: e.target.value } : x)) })}
-                  />
-                  <input
-                    className="mono"
-                    placeholder="value"
-                    type={/key|token|secret|password/i.test(v.name) ? "password" : "text"}
-                    value={v.value}
-                    spellCheck={false}
-                    onChange={(e) => setProfile({ env: profile.env.map((x, n) => (n === i ? { ...x, value: e.target.value } : x)) })}
-                  />
-                  <button className="icon-btn" onClick={() => setProfile({ env: profile.env.filter((_, n) => n !== i) })} aria-label="Remove">
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-              <button className="link-btn small" onClick={() => setProfile({ env: [...profile.env, { name: "", value: "" }] })}>
-                <Plus size={13} /> Add variable
-              </button>
+              <span>Connection</span>
+              <div className="segmented">
+                <button className={!remote ? "active" : ""} onClick={() => setProfile({ kind: "command" })}>
+                  <Terminal size={13} /> Command on this computer
+                </button>
+                <button className={remote ? "active" : ""} onClick={() => setProfile({ kind: "remote" })}>
+                  <Globe size={13} /> Remote (URL and token)
+                </button>
+              </div>
             </div>
+            {remote ? (
+              <>
+                <label className="field">
+                  <span>URL</span>
+                  <input
+                    className="mono"
+                    value={profile.url}
+                    spellCheck={false}
+                    placeholder="wss://zip-ties.example.com/api/v1/deployments/<agent id>/acp"
+                    onChange={(e) => setProfile({ url: e.target.value })}
+                  />
+                  <span className="muted small">The agent's ACP WebSocket. An https:// address works too.</span>
+                </label>
+                <TokenField profileId={profile.id} hasToken={hasToken} onChange={(t) => (setHasToken(t), setResult(null))} />
+              </>
+            ) : (
+              <>
+              <label className="field">
+                <span>Command</span>
+                <input
+                  className="mono"
+                  value={profile.command}
+                  spellCheck={false}
+                  placeholder="claude-agent-acp"
+                  onChange={(e) => setProfile({ command: e.target.value })}
+                />
+                <span className="muted small">A program on your PATH, or its full path.</span>
+              </label>
+              <label className="field">
+                <span>Arguments (one per line)</span>
+                <textarea
+                  className="mono"
+                  rows={3}
+                  spellCheck={false}
+                  value={profile.args.join("\n")}
+                  onChange={(e) => setProfile({ args: e.target.value.split("\n") })}
+                  onBlur={() => setProfile({ args: profile.args.map((a) => a.trim()).filter(Boolean) })}
+                />
+              </label>
+              <div className="field">
+                <span>Environment variables</span>
+                {profile.env.map((v, i) => (
+                  <div className="env-row" key={i}>
+                    <input
+                      className="mono"
+                      placeholder="NAME"
+                      value={v.name}
+                      spellCheck={false}
+                      onChange={(e) => setProfile({ env: profile.env.map((x, n) => (n === i ? { ...x, name: e.target.value } : x)) })}
+                    />
+                    <input
+                      className="mono"
+                      placeholder="value"
+                      type={/key|token|secret|password/i.test(v.name) ? "password" : "text"}
+                      value={v.value}
+                      spellCheck={false}
+                      onChange={(e) => setProfile({ env: profile.env.map((x, n) => (n === i ? { ...x, value: e.target.value } : x)) })}
+                    />
+                    <button className="icon-btn" onClick={() => setProfile({ env: profile.env.filter((_, n) => n !== i) })} aria-label="Remove">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+                <button className="link-btn small" onClick={() => setProfile({ env: [...profile.env, { name: "", value: "" }] })}>
+                  <Plus size={13} /> Add variable
+                </button>
+              </div>
+              </>
+            )}
             <div className="row">
-              <button className="btn primary" onClick={test} disabled={testing || !profile.command.trim()}>
+              <button className="btn primary" onClick={test} disabled={testing || !canConnect}>
                 <Plug size={14} /> {testing ? "Connecting…" : "Connect"}
               </button>
               {settings.defaultAgent !== profile.id && (
@@ -275,6 +321,77 @@ function AgentSettings({ settings, update }: { settings: Settings; update: (p: P
         )}
       </div>
     </section>
+  );
+}
+
+/** A remote agent's access token: written to the system keychain, never shown again. */
+function TokenField({ profileId, hasToken, onChange }: { profileId: string; hasToken: boolean | null; onChange: (has: boolean) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setEditing(false);
+    setValue("");
+  }, [profileId]);
+
+  const store = async (token: string) => {
+    setBusy(true);
+    try {
+      await api.agent.setToken(profileId, token);
+      onChange(!!token.trim());
+      setEditing(false);
+      setValue("");
+      toast(token.trim() ? "Token saved in the system keychain." : "Token removed.");
+    } catch (e) {
+      toast(errorText(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const keychain = navigator.userAgent.includes("Mac") ? "the macOS Keychain" : "the system keychain";
+  return (
+    <div className="field">
+      <span>Access token</span>
+      {hasToken && !editing ? (
+        <div className="row">
+          <span className="chip">
+            <Check size={12} /> Saved in {keychain}
+          </span>
+          <button className="btn" onClick={() => setEditing(true)}>
+            Replace…
+          </button>
+          <button className="btn" disabled={busy} onClick={() => store("")}>
+            Remove
+          </button>
+        </div>
+      ) : (
+        <div className="row">
+          <input
+            className="mono grow"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={hasToken === null ? "" : "Paste the token"}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && value.trim() && store(value)}
+          />
+          <button className="btn" disabled={busy || !value.trim()} onClick={() => store(value)}>
+            Save
+          </button>
+          {hasToken && (
+            <button className="btn" onClick={() => (setEditing(false), setValue(""))}>
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
+      <span className="muted small">
+        Sent as <code>Authorization: Bearer …</code> when connecting. It's kept in {keychain}, not in settings.json. For zip-ties, create a
+        token for this agent on its page (or <code>POST /api/v1/access-tokens</code> with the deployment id).
+      </span>
+    </div>
   );
 }
 

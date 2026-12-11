@@ -61,15 +61,18 @@ a free-form notes area. Tasks left unfinished move to the next day with a "from 
 
 ### Assistant
 
-Open it with the **Assistant** button or `⌘J` / `Ctrl+J`. Set up agents in **Settings → Assistant**: each one is a
-command that speaks ACP over stdin/stdout, plus arguments and environment variables. For example:
+Open it with the **Assistant** button or `⌘J` / `Ctrl+J`. Set up agents in **Settings → Assistant**. An agent is
+either a **command on this computer** that speaks ACP over stdin/stdout (with arguments and environment variables):
 
 | Agent | Command | Arguments |
 | --- | --- | --- |
 | Claude | `claude-agent-acp` | |
 | Gemini CLI | `gemini` | `--experimental-acp` |
-| zip-ties agent | your zip-ties ACP bridge command | as needed |
 | Try it without an LLM | `node` | `<repo>/scripts/mock-acp-agent.mjs` |
+
+or a **remote** agent reached by URL and access token, such as a zip-ties deployment
+(`wss://<zip-ties host>/api/v1/deployments/<agent id>/acp`). The token is kept in the macOS Keychain (Windows
+Credential Manager on Windows), not in `settings.json`.
 
 See [docs/AGENT.md](docs/AGENT.md) for what the agent can and can't do and how it reaches your files.
 
