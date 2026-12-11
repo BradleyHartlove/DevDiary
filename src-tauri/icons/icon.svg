@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#5b4ee6"/>
+  <!-- notebook -->
+  <rect x="268" y="220" width="500" height="600" rx="56" fill="#ffffff"/>
+  <rect x="268" y="220" width="96" height="600" rx="40" fill="#e0e7ff"/>
+  <rect x="330" y="220" width="34" height="600" fill="#e0e7ff"/>
+  <!-- code brackets -->
+  <path d="M500 420 L430 500 L500 580" fill="none" stroke="#4f46e5" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M620 420 L690 500 L620 580" fill="none" stroke="#4f46e5" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- bookmark -->
+  <path d="M640 220 L640 330 L680 300 L720 330 L720 220 Z" fill="#f59e0b"/>
+</svg>
