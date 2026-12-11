@@ -21,12 +21,12 @@ otherwise ends up pasted into Obsidian:
 
 ## Install
 
-CI builds installers for every push (see the **CI** workflow's artifacts):
+CI builds installers for every push once the workflow is enabled (see [ci/README.md](ci/README.md)):
 
 - macOS: `.dmg` for Apple silicon and Intel (macOS 11 or later)
 - Windows: `.exe` (NSIS) and `.msi` installers (Windows 10 or later; WebView2 is installed if missing)
 
-The builds are unsigned until signing secrets are added to the repository (see `.github/workflows/ci.yml`). On
+The builds are unsigned until signing secrets are added to the repository (see `ci/github-actions-ci.yml`). On
 macOS, right-click the app and choose **Open** the first time.
 
 ## Using it
