@@ -1451,6 +1451,11 @@ select {
   margin-top: 2px;
   flex-shrink: 0;
 }
+.tool-error {
+  margin-top: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .file-access {
   padding: 3px 9px;
   border: none;

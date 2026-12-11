@@ -56,6 +56,22 @@ function toolTitle(t: ToolCallInfo): string {
   return t.title?.trim() || t.kind || "Tool call";
 }
 
+/** Drops the ``` lines some agents wrap around a whole tool result. */
+export function stripFence(text: string): string {
+  const m = text.trim().match(/^```[^\n]*\n([\s\S]*?)\n?```$/);
+  return m ? m[1] : text;
+}
+
+export type FileOutcome = "read" | "wrote" | "missing" | "blocked" | "failed";
+
+/** What happened to a file request. Keyed off the messages in src-tauri/src/workspace.rs and error.rs. */
+export function fileOutcome(item: { write: boolean; error?: string | null }): FileOutcome {
+  if (!item.error) return item.write ? "wrote" : "read";
+  if (item.error.startsWith("Not found:")) return "missing";
+  if (item.error.startsWith("Dev Diary refused access")) return "blocked";
+  return "failed";
+}
+
 /** Applies one session/update to the transcript. Returns a new array. */
 export function applyUpdate(items: Item[], u: SessionUpdate): Item[] {
   const last = items[items.length - 1];

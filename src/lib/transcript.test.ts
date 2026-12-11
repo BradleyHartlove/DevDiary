@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyUpdate, chatTitle, type Item } from "./transcript";
+import { applyUpdate, chatTitle, fileOutcome, stripFence, type Item } from "./transcript";
 import type { SessionUpdate } from "./api";
 
 const run = (updates: SessionUpdate[], start: Item[] = []) => updates.reduce(applyUpdate, start);
@@ -45,5 +45,27 @@ describe("chatTitle", () => {
     expect(chatTitle([])).toBe("New chat");
     expect(chatTitle([{ kind: "user", id: "1", text: "  Plan\nmy day " }])).toBe("Plan my day");
     expect(chatTitle([{ kind: "user", id: "1", text: "x".repeat(100) }])).toHaveLength(58);
+  });
+});
+
+describe("stripFence", () => {
+  it("drops a fence around the whole text", () => {
+    expect(stripFence("```\nNot found: /a.md\n```")).toBe("Not found: /a.md");
+    expect(stripFence("```text\nline 1\nline 2\n```\n")).toBe("line 1\nline 2");
+  });
+
+  it("leaves other text alone", () => {
+    expect(stripFence("plain error")).toBe("plain error");
+    expect(stripFence("see ```x``` here")).toBe("see ```x``` here");
+  });
+});
+
+describe("fileOutcome", () => {
+  it("tells a missing file from a refusal", () => {
+    expect(fileOutcome({ write: false })).toBe("read");
+    expect(fileOutcome({ write: true, error: null })).toBe("wrote");
+    expect(fileOutcome({ write: false, error: "Not found: /a/layout.md" })).toBe("missing");
+    expect(fileOutcome({ write: true, error: "Dev Diary refused access to /etc/x: it is outside the workspace" })).toBe("blocked");
+    expect(fileOutcome({ write: false, error: "/a.md is larger than 2 MB; read a smaller file" })).toBe("failed");
   });
 });
