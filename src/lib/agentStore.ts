@@ -26,6 +26,8 @@ export interface AgentState {
   sessionId: string | null;
   /** Whether `sessionId` is live on the current connection. */
   sessionLive: boolean;
+  /** Whether the current connection has had a session. A remote agent allows one per connection. */
+  connectionUsed: boolean;
   guideSent: boolean;
   busy: boolean;
   needsAuth: boolean;
@@ -55,6 +57,7 @@ let state: AgentState = {
   open: false,
   busy: false,
   needsAuth: false,
+  connectionUsed: false,
   log: [],
   focusRepo: null,
   draft: "",
@@ -135,10 +138,10 @@ function handleEvent(e: AgentEvent) {
       // An earlier connection we replaced or closed on purpose.
       if (e.connectionId !== state.info?.connectionId) return;
       if (state.status === "ready" || state.status === "connecting") {
-        if (state.busy) notice("The agent process stopped in the middle of a reply.", "error");
+        if (state.busy) notice(e.reason ?? "The agent process stopped in the middle of a reply.", "error");
         set({
           status: "error",
-          error: `The agent process exited${e.code != null ? ` (code ${e.code})` : ""}. Check the log, or reconnect.`,
+          error: e.reason ?? `The agent process exited${e.code != null ? ` (code ${e.code})` : ""}. Check the log, or reconnect.`,
           sessionLive: false,
           busy: false,
         });
@@ -181,7 +184,7 @@ export async function connect(profileId?: string) {
   set({ status: "connecting", error: null, profileId: id, needsAuth: false });
   try {
     const info = await api.agent.connect(id);
-    set({ status: "ready", info, sessionLive: false, guideSent: false, error: null });
+    set({ status: "ready", info, sessionLive: false, connectionUsed: false, guideSent: false, error: null });
     return true;
   } catch (e) {
     // A failed switch leaves the previous agent running.
@@ -198,11 +201,15 @@ export async function disconnect() {
 
 async function ensureSession(): Promise<string> {
   if (state.sessionId && state.sessionLive) return state.sessionId;
+  // A remote agent's connection carries one session: open a fresh one for another chat.
+  if (state.info?.remote && state.connectionUsed && !(await connect())) {
+    throw new Error(state.error ?? "Couldn't reconnect to the agent.");
+  }
   if (state.sessionId && state.info?.loadSession) {
     loadingSession = true;
     try {
       const r = await api.agent.loadSession(state.sessionId);
-      set({ sessionLive: true, guideSent: true, modes: r?.modes ?? null });
+      set({ sessionLive: true, connectionUsed: true, guideSent: true, modes: r?.modes ?? null });
       return state.sessionId;
     } catch {
       // Fall through to a fresh session.
@@ -215,7 +222,7 @@ async function ensureSession(): Promise<string> {
   }
   try {
     const r = await api.agent.newSession();
-    set({ sessionId: r.sessionId, sessionLive: true, guideSent: false, modes: r.modes ?? null });
+    set({ sessionId: r.sessionId, sessionLive: true, connectionUsed: true, guideSent: false, modes: r.modes ?? null });
     return r.sessionId;
   } catch (e) {
     if (errorText(e).includes("AUTH_REQUIRED")) {

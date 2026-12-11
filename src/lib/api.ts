@@ -93,9 +93,12 @@ export interface EnvVar {
 export interface AgentProfile {
   id: string;
   name: string;
+  /** "command": a local program over stdin/stdout. "remote": a WebSocket URL plus a token kept in the keychain. */
+  kind: "command" | "remote";
   command: string;
   args: string[];
   env: EnvVar[];
+  url: string;
 }
 
 export interface Settings {
@@ -128,6 +131,8 @@ export interface AgentInfo {
   embeddedContext: boolean;
   image: boolean;
   authMethods: AuthMethod[];
+  /** Reached over a WebSocket: one session per connection. */
+  remote: boolean;
 }
 
 export interface ChatSummary {
@@ -149,7 +154,7 @@ export type AgentEvent =
   | { type: "permissionCancelled"; requestId: number }
   | { type: "fileAccess"; path: string; write: boolean; error: string | null }
   | { type: "log"; line: string }
-  | { type: "exited"; connectionId: number; code: number | null };
+  | { type: "exited"; connectionId: number; code: number | null; reason: string | null };
 
 // The parts of ACP's session/update we render. Anything else is ignored.
 export type ContentBlock = { type: "text"; text: string } | { type: string; [k: string]: unknown };
@@ -259,6 +264,8 @@ export const api = {
     connect: (profileId: string) => invoke<AgentInfo>("agent_connect", { profileId }),
     disconnect: () => invoke<void>("agent_disconnect"),
     info: () => invoke<AgentInfo | null>("agent_info"),
+    hasToken: (profileId: string) => invoke<boolean>("agent_token_status", { profileId }),
+    setToken: (profileId: string, token: string) => invoke<void>("agent_token_set", { profileId, token }),
     newSession: () => invoke<NewSessionResult>("agent_new_session"),
     loadSession: (sessionId: string) => invoke<{ modes?: SessionModes | null }>("agent_load_session", { sessionId }),
     authenticate: (methodId: string) => invoke<void>("agent_authenticate", { methodId }),

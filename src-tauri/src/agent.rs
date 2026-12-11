@@ -55,7 +55,17 @@ pub struct PromptContext {
 
 /// Builds the content blocks for a prompt: an automatic context block (when
 /// there is something to say) followed by what the user typed.
-pub fn prompt_blocks(ws: &Workspace, text: &str, ctx: &PromptContext) -> Vec<Value> {
+///
+/// `remote`: the agent reaches files only through the workspace folder, so
+/// repos are given as `sources/<slug>` (see `Workspace::sources_dir`).
+pub fn prompt_blocks(ws: &Workspace, text: &str, ctx: &PromptContext, remote: bool) -> Vec<Value> {
+    let files_at = |slug: &str, path: &std::path::Path| {
+        if remote {
+            ws.sources_dir(slug)
+        } else {
+            path.to_path_buf()
+        }
+    };
     let mut blocks = Vec::new();
     let mut c = String::new();
     if ctx.include_guide {
@@ -69,6 +79,13 @@ pub fn prompt_blocks(ws: &Workspace, text: &str, ctx: &PromptContext) -> Vec<Val
                 .file_for(&today.format("%Y-%m-%d").to_string())
                 .display(),
         ));
+        if remote {
+            c.push_str(
+                "These paths are on the user's computer, not yours: read and write them through the \
+                 client's file access (ACP `fs/read_text_file` / `fs/write_text_file`, or your editor \
+                 tools), using the absolute paths given here.\n\n",
+            );
+        }
         c.push_str("Tracked repositories:\n");
         let repos = ws.repos.list().unwrap_or_default();
         if repos.is_empty() {
@@ -77,10 +94,10 @@ pub fn prompt_blocks(ws: &Workspace, text: &str, ctx: &PromptContext) -> Vec<Val
         for r in &repos {
             let _ = ws.repos.refresh_context(&r.slug);
             c.push_str(&format!(
-                "- `{}`: {} at `{}`{}{}\n",
+                "- `{}`: {}, files at `{}`{}{}\n",
                 r.slug,
                 r.name,
-                r.path.display(),
+                files_at(&r.slug, &r.path).display(),
                 r.branch
                     .as_ref()
                     .map(|b| format!(", on branch `{b}`"))
@@ -101,10 +118,10 @@ pub fn prompt_blocks(ws: &Workspace, text: &str, ctx: &PromptContext) -> Vec<Val
             let _ = ws.repos.refresh_context(slug);
             let dir = ws.root.join("repos").join(slug);
             c.push_str(&format!(
-                "\nThis message is about the repo `{}` ({} at `{}`). Its notes are in `{}`, its layout diagram is `{}`, and the app just refreshed `{}` and `{}`.\n",
+                "\nThis message is about the repo `{}` ({}, files at `{}`). Its notes are in `{}`, its layout diagram is `{}`, and the app just refreshed `{}` and `{}`.\n",
                 slug,
                 r.name,
-                r.path.display(),
+                files_at(slug, &r.path).display(),
                 dir.join("notes").display(),
                 dir.join("layout.md").display(),
                 dir.join("context").join("files.txt").display(),

@@ -6,6 +6,7 @@ mod platform;
 mod repos;
 mod settings;
 mod tasks;
+mod tokens;
 mod vault;
 mod workspace;
 
@@ -408,7 +409,38 @@ fn settings_get(state: S) -> Settings {
 
 #[tauri::command]
 fn settings_set(state: S, settings: Settings) -> AppResult<()> {
-    state.settings.set(settings)
+    let gone: Vec<String> = state
+        .settings
+        .get()
+        .agents
+        .into_iter()
+        .filter(|old| !settings.agents.iter().any(|a| a.id == old.id))
+        .map(|old| old.id)
+        .collect();
+    state.settings.set(settings)?;
+    // A deleted agent's token shouldn't linger in the keychain.
+    for id in gone {
+        let _ = tokens::remove(&id);
+    }
+    Ok(())
+}
+
+/// Whether a remote agent profile has a token saved. The token itself never
+/// goes back to the UI.
+#[tauri::command]
+async fn agent_token_status(profile_id: String) -> AppResult<bool> {
+    tauri::async_runtime::spawn_blocking(move || Ok(tokens::get(&profile_id)?.is_some()))
+        .await
+        .map_err(|e| AppError::Invalid(e.to_string()))?
+}
+
+/// Saves a remote agent's token in the keychain (an empty token removes it).
+#[tauri::command]
+async fn agent_token_set(profile_id: String, token: String) -> AppResult<()> {
+    let token = Zeroizing::new(token);
+    tauri::async_runtime::spawn_blocking(move || tokens::set(&profile_id, &token))
+        .await
+        .map_err(|e| AppError::Invalid(e.to_string()))?
 }
 
 // ---------------------------------------------------------------------------
@@ -497,8 +529,9 @@ async fn agent_prompt(
     context: agent::PromptContext,
 ) -> AppResult<String> {
     let conn = connection(&state)?;
+    let remote = conn.remote;
     let blocks = blocking(&state, move |s| {
-        Ok(agent::prompt_blocks(&s.ws, &text, &context))
+        Ok(agent::prompt_blocks(&s.ws, &text, &context, remote))
     })
     .await?;
     conn.prompt(&session_id, blocks).await.map_err(agent_err)
@@ -681,6 +714,8 @@ pub fn run() {
             app_info,
             settings_get,
             settings_set,
+            agent_token_status,
+            agent_token_set,
             agent_connect,
             agent_disconnect,
             agent_info,

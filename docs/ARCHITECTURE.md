@@ -39,7 +39,8 @@ flowchart LR
 | `acp.rs` | The ACP client: spawns the agent, JSON-RPC plumbing, serves `fs/*` and permission requests. |
 | `agent.rs` | Connects `acp.rs` to the app (events, file access through the workspace rules) and builds prompt context. |
 | `chats.rs` | Chat transcripts (JSON, one file per chat). |
-| `settings.rs` | Settings and agent profiles. |
+| `settings.rs` | Settings and agent profiles (command or remote). |
+| `tokens.rs` | Remote agents' access tokens in the system keychain. |
 | `platform.rs` | macOS/Windows differences: login-shell `PATH` on macOS, hidden console windows on Windows, finding `npx.cmd`. |
 
 ## Storage
@@ -97,9 +98,13 @@ or biometric unlock (a possible later addition).
 
 See [AGENT.md](AGENT.md) for the user-facing description. In short:
 
-- Dev Diary is an **ACP client**. It starts the configured command and speaks newline-delimited JSON-RPC 2.0 over
-  its stdin/stdout. This is the same contract a zip-ties bridge uses for `ZB_ACP_ARGV` children, so the command can be
-  a local agent or a local relay to a remote one.
+- Dev Diary is an **ACP client** over one of two links (`acp.rs`; the protocol code is shared):
+  - **command**: it starts the configured command and speaks newline-delimited JSON-RPC 2.0 over its stdin/stdout.
+    This is the same contract a zip-ties bridge uses for `ZB_ACP_ARGV` children.
+  - **remote**: a WebSocket, one JSON-RPC message per text frame, with `Authorization: Bearer <token>` (the token
+    from the system keychain, `tokens.rs`). A zip-ties deployment serves this at `/api/v1/deployments/<id>/acp`; each
+    socket is one session, so the UI opens a new socket per chat. Close codes 4401/4403/4404/4409/4503 become
+    readable errors (4401: the token was refused or expired).
 - It advertises `fs.readTextFile` and `fs.writeTextFile` (no terminal). The agent's tools work on files:
   - **tasks**: edit `tasks/<today>.md`
   - **notes**: write `repos/<slug>/notes/*.md`
@@ -109,6 +114,9 @@ See [AGENT.md](AGENT.md) for the user-facing description. In short:
 - Because file access goes through ACP (`fs/read_text_file`, `fs/write_text_file`), it works whether the agent runs
   on this machine or in a remote pod that can't see the disk. An agent on this machine may also touch the files
   directly. The watcher picks that up too.
+- A remote agent can only reach paths under the session's `cwd` (the workspace): the zip-ties gateway refuses others.
+  So for remote agents the prompt context names each repo as `<workspace>/sources/<slug>`, a folder that exists only
+  in `check_agent_read`, which maps it to the repo on disk (same credential-file rules; never writable).
 - `Workspace::check_agent_read` / `check_agent_write` enforce what the agent may touch:
   - read: anything in the workspace, plus files inside tracked repos, but not `.git/`, `.env*`, keys and similar
     credential files;
